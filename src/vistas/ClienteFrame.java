@@ -6,6 +6,7 @@ import javax.swing.*;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
 import java.awt.*;
+import java.util.ArrayList;
 import java.util.List;
 
 public class ClienteFrame extends JInternalFrame {
@@ -17,6 +18,14 @@ public class ClienteFrame extends JInternalFrame {
     private JLabel           lblTotal;
     private int              idSeleccionado = -1;
     private ClienteDAO       dao = new ClienteDAO();
+
+    // --- Paginación ---
+    private JComboBox<Integer> cbPagina;
+    private JComboBox<Integer> cbPorPagina;
+    private List<Cliente>     listaCompleta = new ArrayList<>();
+    private int                paginaActual = 1;
+    private int                registrosPorPagina = 10;
+    private boolean            actualizandoCombo = false;
 
     private static final Color AZUL_OSCURO = new Color(35, 65, 120);
     private static final Color AZUL_MEDIO  = new Color(60, 110, 190);
@@ -50,8 +59,30 @@ public class ClienteFrame extends JInternalFrame {
         tabla.setGridColor(new Color(225,225,225));
         aplicarHeaderEstilo(tabla);
 
-        lblTotal = new JLabel("",SwingConstants.RIGHT);
-        JPanel pPie = new JPanel(new BorderLayout()); pPie.add(lblTotal,BorderLayout.EAST);
+        // ---------- Panel inferior: paginación (izquierda) + total (derecha) ----------
+        lblTotal = new JLabel("", SwingConstants.RIGHT);
+
+        cbPagina = new JComboBox<>();
+        cbPorPagina = new JComboBox<>(new Integer[]{10, 20, 50, 100});
+        cbPorPagina.setSelectedItem(registrosPorPagina);
+
+        JPanel filaCombos = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 2));
+        filaCombos.add(new JLabel("# Página"));
+        filaCombos.add(cbPagina);
+        filaCombos.add(new JLabel("Total de registros por página"));
+        filaCombos.add(cbPorPagina);
+
+        JPanel pPaginacion = new JPanel();
+        pPaginacion.setLayout(new BoxLayout(pPaginacion, BoxLayout.Y_AXIS));
+        pPaginacion.add(filaCombos);
+
+        JPanel pTotalContenedor = new JPanel(new BorderLayout());
+        pTotalContenedor.add(lblTotal, BorderLayout.SOUTH);
+
+        JPanel pPie = new JPanel(new BorderLayout());
+        pPie.add(pPaginacion, BorderLayout.WEST);
+        pPie.add(pTotalContenedor, BorderLayout.EAST);
+        // ---------------------------------------------------------------------------
 
         pL.add(pB,BorderLayout.NORTH);
         pL.add(new JScrollPane(tabla),BorderLayout.CENTER);
@@ -158,6 +189,22 @@ public class ClienteFrame extends JInternalFrame {
         });
         btnGuardar.addActionListener(e->guardar());
         btnLimpiar.addActionListener(e->limpiar());
+
+        // ---------- Listeners de paginación ----------
+        cbPagina.addActionListener(e -> {
+            if (actualizandoCombo || cbPagina.getSelectedItem() == null) return;
+            paginaActual = (Integer) cbPagina.getSelectedItem();
+            mostrarPagina();
+        });
+
+        cbPorPagina.addActionListener(e -> {
+            if (cbPorPagina.getSelectedItem() == null) return;
+            registrosPorPagina = (Integer) cbPorPagina.getSelectedItem();
+            paginaActual = 1;
+            actualizarComboPaginas();
+            mostrarPagina();
+        });
+        // -----------------------------------------------
     }
 
     private int addRowTarjeta(JPanel p, GridBagConstraints g, int row, String lbl, Component c){
@@ -214,11 +261,38 @@ public class ClienteFrame extends JInternalFrame {
     }
 
     private void cargarTabla(String f){
+        listaCompleta = dao.listar(f);
+        paginaActual = 1;
+        actualizarComboPaginas();
+        mostrarPagina();
+    }
+
+    private void actualizarComboPaginas(){
+        int totalPaginas = (int) Math.ceil(listaCompleta.size() / (double) registrosPorPagina);
+        if (totalPaginas < 1) totalPaginas = 1;
+
+        actualizandoCombo = true;
+        cbPagina.removeAllItems();
+        for (int i = 1; i <= totalPaginas; i++) {
+            cbPagina.addItem(i);
+        }
+        cbPagina.setSelectedItem(paginaActual);
+        actualizandoCombo = false;
+    }
+
+    private void mostrarPagina(){
         modelo.setRowCount(0);
-        List<Cliente> lista=dao.listar(f);
-        for(Cliente c:lista)
-            modelo.addRow(new Object[]{c.getId(),c.getNombre(),c.getTelefono(),c.getDireccion()});
-        lblTotal.setText("Mostrando "+lista.size()+" registros   ");
+
+        int inicio = (paginaActual - 1) * registrosPorPagina;
+        int fin = Math.min(inicio + registrosPorPagina, listaCompleta.size());
+
+        for (int i = inicio; i < fin; i++) {
+            Cliente c = listaCompleta.get(i);
+            modelo.addRow(new Object[]{c.getId(), c.getNombre(), c.getTelefono(), c.getDireccion()});
+        }
+
+        int mostrados = Math.max(0, fin - inicio);
+        lblTotal.setText("Mostrando " + mostrados + " de un total de " + listaCompleta.size() + " registros   ");
     }
 
     private void guardar(){
